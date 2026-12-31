@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -38,6 +39,8 @@ import app.olauncher.helper.OlDialog
 import app.olauncher.helper.WidgetLogger
 import app.olauncher.helper.appUsagePermissionGranted
 import app.olauncher.helper.clampWidgetHeightDp
+import app.olauncher.helper.clampWidgetPosition
+import app.olauncher.helper.clampWidgetWidthDp
 import app.olauncher.helper.createWidgetHost
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.expandNotificationDrawer
@@ -66,6 +69,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private lateinit var deviceManager: DevicePolicyManager
     private lateinit var appWidgetHost: AppWidgetHost
     private var widgetDialog: OlDialog? = null
+    private var widgetDragOverlay: View? = null
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
@@ -283,6 +287,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         binding.setDefaultLauncher.setOnLongClickListener(this)
         binding.tvScreenTime.setOnClickListener(this)
         binding.tvScreenTime.setOnLongClickListener(this)
+        binding.widgetMoveDone.setOnClickListener { exitWidgetMoveMode() }
 
         // These fire only on d-pad/keyboard events; touch is consumed by ViewSwipeTouchListener
         binding.homeApp1.setOnClickListener(this)
@@ -780,14 +785,36 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             "Home.populateHomeWidget storedId=$storedId resolved=${info?.provider?.flattenToShortString()} afterId=${prefs.widgetId}"
         )
         if (info == null) {
+            exitWidgetMoveMode()
             container.removeAllViews()
             container.isVisible = false
             return
         }
 
+        val density = resources.displayMetrics.density
+        val parentWidth = binding.mainLayout.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val parentHeight = binding.mainLayout.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val maxWidthDp = (parentWidth / density).toInt()
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val defaultMarginDp = if (isLandscape) 74 else 24
+
         val heightDp = clampWidgetHeightDp(prefs.widgetHeightDp)
-        container.layoutParams = container.layoutParams.apply {
-            height = heightDp.dpToPx()
+        val widthDp = if (prefs.widgetWidthDp > 0) {
+            clampWidgetWidthDp(prefs.widgetWidthDp, maxWidthDp)
+        } else {
+            (maxWidthDp - defaultMarginDp * 2).coerceAtLeast(Constants.WIDGET_MIN_WIDTH_DP)
+        }
+        val widthPx = widthDp.dpToPx().coerceAtMost(parentWidth)
+        val heightPx = heightDp.dpToPx().coerceAtMost(parentHeight)
+
+        val rawX = if (prefs.widgetX >= 0) prefs.widgetX else defaultMarginDp.dpToPx()
+        val rawY = if (prefs.widgetY >= 0) prefs.widgetY else 112.dpToPx()
+        val (clampedX, clampedY) = clampWidgetPosition(rawX, rawY, widthPx, heightPx, parentWidth, parentHeight)
+
+        container.layoutParams = FrameLayout.LayoutParams(widthPx, heightPx).apply {
+            gravity = Gravity.TOP or Gravity.START
+            leftMargin = clampedX
+            topMargin = clampedY
         }
         container.isVisible = true
 
@@ -818,24 +845,100 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
         container.post {
             if (_binding == null || !container.isVisible) return@post
-            val widthDp = (container.width / resources.displayMetrics.density).toInt().coerceAtLeast(100)
             hostView.updateAppWidgetSize(Bundle(), widthDp, heightDp, widthDp, heightDp)
         }
     }
 
+    private fun enterWidgetMoveMode() {
+        val container = binding.homeWidgetContainer
+        if (!container.isVisible) return
+        container.setBackgroundResource(R.drawable.rounded_rect_shade_color)
+        binding.widgetMoveDone.isVisible = true
+
+        val overlay = widgetDragOverlay ?: View(requireContext()).apply {
+            isClickable = true
+            var startRawX = 0f
+            var startRawY = 0f
+            var startMarginX = 0
+            var startMarginY = 0
+            setOnTouchListener { _, event ->
+                val params = container.layoutParams as? FrameLayout.LayoutParams ?: return@setOnTouchListener false
+                val parentWidth = binding.mainLayout.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                val parentHeight = binding.mainLayout.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = event.rawX
+                        startRawY = event.rawY
+                        startMarginX = params.leftMargin
+                        startMarginY = params.topMargin
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - startRawX).toInt()
+                        val dy = (event.rawY - startRawY).toInt()
+                        val (nx, ny) = clampWidgetPosition(
+                            startMarginX + dx,
+                            startMarginY + dy,
+                            params.width,
+                            params.height,
+                            parentWidth,
+                            parentHeight
+                        )
+                        params.leftMargin = nx
+                        params.topMargin = ny
+                        container.layoutParams = params
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        prefs.widgetX = params.leftMargin
+                        prefs.widgetY = params.topMargin
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }.also { widgetDragOverlay = it }
+
+        if (overlay.parent == null) {
+            container.addView(
+                overlay,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+    }
+
+    private fun exitWidgetMoveMode() {
+        val b = _binding ?: return
+        b.homeWidgetContainer.background = null
+        b.widgetMoveDone.isVisible = false
+        widgetDragOverlay?.let { overlay ->
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+    }
+
     private fun openWidgetOptionsDialog() {
+        val parentWidth = binding.mainLayout.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val maxWidthDp = (parentWidth / resources.displayMetrics.density).toInt()
         widgetDialog?.dismiss()
         widgetDialog = showWidgetOptionsDialog(
             context = requireContext(),
             layoutInflater = layoutInflater,
             prefs = prefs,
             appWidgetHost = appWidgetHost,
+            maxWidthDp = maxWidthDp,
             onHeightChanged = { populateHomeWidget() },
+            onWidthChanged = { populateHomeWidget() },
+            onMoveRequested = { enterWidgetMoveMode() },
             onRemoved = { populateHomeWidget() }
         )
     }
 
     override fun onDestroyView() {
+        exitWidgetMoveMode()
+        widgetDragOverlay = null
         widgetDialog?.dismiss()
         widgetDialog = null
         super.onDestroyView()

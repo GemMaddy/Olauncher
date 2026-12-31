@@ -25,6 +25,29 @@ fun clampWidgetHeightDp(heightDp: Int): Int =
 fun stepWidgetHeightDp(currentHeightDp: Int, deltaDp: Int): Int =
     clampWidgetHeightDp(currentHeightDp + deltaDp)
 
+fun clampWidgetWidthDp(widthDp: Int, maxWidthDp: Int): Int {
+    val safeMax = maxOf(Constants.WIDGET_MIN_WIDTH_DP, maxWidthDp)
+    return widthDp.coerceIn(Constants.WIDGET_MIN_WIDTH_DP, safeMax)
+}
+
+fun stepWidgetWidthDp(currentWidthDp: Int, deltaDp: Int, maxWidthDp: Int): Int {
+    val base = if (currentWidthDp <= 0) maxWidthDp else currentWidthDp
+    return clampWidgetWidthDp(base + deltaDp, maxWidthDp)
+}
+
+fun clampWidgetPosition(
+    x: Int,
+    y: Int,
+    widgetWidth: Int,
+    widgetHeight: Int,
+    parentWidth: Int,
+    parentHeight: Int,
+): Pair<Int, Int> {
+    val maxX = maxOf(0, parentWidth - widgetWidth)
+    val maxY = maxOf(0, parentHeight - widgetHeight)
+    return x.coerceIn(0, maxX) to y.coerceIn(0, maxY)
+}
+
 fun hasValidWidgetId(widgetId: Int): Boolean = widgetId > 0
 
 fun appendWidgetLogLine(existing: String, line: String, maxLines: Int = 50): String {
@@ -147,18 +170,23 @@ fun clearStoredWidget(prefs: Prefs, appWidgetHost: AppWidgetHost) {
         runCatching { appWidgetHost.deleteAppWidgetId(currentId) }
     }
     prefs.widgetId = -1
+    prefs.widgetX = -1
+    prefs.widgetY = -1
+    prefs.widgetWidthDp = 0
 }
 
 /**
- * Shows the shared resize/remove dialog for the currently placed home widget.
- * Invokes [onHeightChanged] immediately on each step and [onRemoved] when removed.
+ * Shows the shared resize/move/remove dialog for the currently placed home widget.
  */
 fun showWidgetOptionsDialog(
     context: Context,
     layoutInflater: LayoutInflater,
     prefs: Prefs,
     appWidgetHost: AppWidgetHost,
+    maxWidthDp: Int = 360,
     onHeightChanged: (Int) -> Unit,
+    onWidthChanged: (Int) -> Unit = {},
+    onMoveRequested: (() -> Unit)? = null,
     onRemoved: () -> Unit,
 ): OlDialog {
     var optionsBinding: DialogWidgetOptionsBinding? = null
@@ -176,21 +204,46 @@ fun showWidgetOptionsDialog(
     }
 
     optionsBinding?.apply {
-        fun updateLabel(heightDp: Int) {
+        fun updateHeightLabel(heightDp: Int) {
             widgetHeightCurrent.text = context.getString(R.string.widget_height_dp, heightDp)
         }
-        updateLabel(clampWidgetHeightDp(prefs.widgetHeightDp))
+        fun updateWidthLabel(widthDp: Int) {
+            widgetWidthCurrent.text = if (widthDp <= 0) context.getString(R.string.widget_auto)
+            else context.getString(R.string.widget_height_dp, widthDp)
+        }
+        updateHeightLabel(clampWidgetHeightDp(prefs.widgetHeightDp))
+        updateWidthLabel(prefs.widgetWidthDp)
+
         widgetHeightMinus.setOnClickListener {
             val next = stepWidgetHeightDp(prefs.widgetHeightDp, -Constants.WIDGET_HEIGHT_STEP_DP)
             prefs.widgetHeightDp = next
-            updateLabel(next)
+            updateHeightLabel(next)
             onHeightChanged(next)
         }
         widgetHeightPlus.setOnClickListener {
             val next = stepWidgetHeightDp(prefs.widgetHeightDp, Constants.WIDGET_HEIGHT_STEP_DP)
             prefs.widgetHeightDp = next
-            updateLabel(next)
+            updateHeightLabel(next)
             onHeightChanged(next)
+        }
+        widgetWidthMinus.setOnClickListener {
+            val next = stepWidgetWidthDp(prefs.widgetWidthDp, -Constants.WIDGET_WIDTH_STEP_DP, maxWidthDp)
+            prefs.widgetWidthDp = next
+            updateWidthLabel(next)
+            onWidthChanged(next)
+        }
+        widgetWidthPlus.setOnClickListener {
+            val next = stepWidgetWidthDp(prefs.widgetWidthDp, Constants.WIDGET_WIDTH_STEP_DP, maxWidthDp)
+            prefs.widgetWidthDp = next
+            updateWidthLabel(next)
+            onWidthChanged(next)
+        }
+        if (onMoveRequested != null) {
+            widgetMoveBtn.visibility = android.view.View.VISIBLE
+            widgetMoveBtn.setOnClickListener {
+                dialog.dismiss()
+                onMoveRequested()
+            }
         }
     }
     dialog.showRespectingStatusBar()

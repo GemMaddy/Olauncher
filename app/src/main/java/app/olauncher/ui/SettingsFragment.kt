@@ -718,13 +718,16 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             requireContext().showToast("Widget log copied")
             return
         }
+        val maxWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         dialog?.dismiss()
         dialog = showWidgetOptionsDialog(
             context = requireContext(),
             layoutInflater = layoutInflater,
             prefs = prefs,
             appWidgetHost = appWidgetHost,
+            maxWidthDp = maxWidthDp,
             onHeightChanged = { viewModel.refreshHome(false) },
+            onWidthChanged = { viewModel.refreshHome(false) },
             onRemoved = {
                 populateWidgetText()
                 viewModel.refreshHome(false)

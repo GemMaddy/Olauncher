@@ -68,4 +68,26 @@ class WidgetHelperTest {
         assertEquals("line 6", lines.first())
         assertEquals("line 55", lines.last())
     }
+
+    @Test
+    fun clampWidgetWidthDp_clampsWithinBounds() {
+        assertEquals(Constants.WIDGET_MIN_WIDTH_DP, clampWidgetWidthDp(50, 360))
+        assertEquals(360, clampWidgetWidthDp(500, 360))
+        assertEquals(240, clampWidgetWidthDp(240, 360))
+    }
+
+    @Test
+    fun stepWidgetWidthDp_stepsFromAutoOrCustom() {
+        assertEquals(340, stepWidgetWidthDp(0, -Constants.WIDGET_WIDTH_STEP_DP, 360))
+        assertEquals(220, stepWidgetWidthDp(200, Constants.WIDGET_WIDTH_STEP_DP, 360))
+        assertEquals(360, stepWidgetWidthDp(360, Constants.WIDGET_WIDTH_STEP_DP, 360))
+        assertEquals(Constants.WIDGET_MIN_WIDTH_DP, stepWidgetWidthDp(Constants.WIDGET_MIN_WIDTH_DP, -Constants.WIDGET_WIDTH_STEP_DP, 360))
+    }
+
+    @Test
+    fun clampWidgetPosition_keepsWidgetInsideParentBounds() {
+        assertEquals(0 to 0, clampWidgetPosition(-20, -10, 200, 150, 400, 800))
+        assertEquals(200 to 650, clampWidgetPosition(300, 750, 200, 150, 400, 800))
+        assertEquals(50 to 120, clampWidgetPosition(50, 120, 200, 150, 400, 800))
+    }
 }

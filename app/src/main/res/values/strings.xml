@@ -192,6 +192,11 @@
     <string name="none">None</string>
     <string name="widget_options">Widget options</string>
     <string name="widget_height_dp">%1$d dp</string>
+    <string name="widget_height">Height</string>
+    <string name="widget_width">Width</string>
+    <string name="widget_auto">Auto</string>
+    <string name="move_widget">Move</string>
+    <string name="done">Done</string>
     <string name="remove_widget">Remove</string>
     <string name="unable_to_add_widget">Unable to add widget</string>
 </resources>

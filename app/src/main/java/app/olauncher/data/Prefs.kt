@@ -45,6 +45,9 @@ class Prefs(context: Context) {
     private val SHOWN_ON_DAY_OF_YEAR = "SHOWN_ON_DAY_OF_YEAR"
     private val WIDGET_ID = "WIDGET_ID"
     private val WIDGET_HEIGHT_DP = "WIDGET_HEIGHT_DP"
+    private val WIDGET_WIDTH_DP = "WIDGET_WIDTH_DP"
+    private val WIDGET_X = "WIDGET_X"
+    private val WIDGET_Y = "WIDGET_Y"
     private val WIDGET_DEBUG_LOG = "WIDGET_DEBUG_LOG"
     // Home button for recents feature disabled
     // private val HOME_BUTTON_SHOW_RECENTS = "HOME_BUTTON_SHOW_RECENTS"
@@ -239,6 +242,18 @@ class Prefs(context: Context) {
     var widgetHeightDp: Int
         get() = prefs.getInt(WIDGET_HEIGHT_DP, Constants.WIDGET_DEFAULT_HEIGHT_DP)
         set(value) = prefs.edit { putInt(WIDGET_HEIGHT_DP, value).apply() }
+
+    var widgetWidthDp: Int
+        get() = prefs.getInt(WIDGET_WIDTH_DP, 0)
+        set(value) = prefs.edit { putInt(WIDGET_WIDTH_DP, value).apply() }
+
+    var widgetX: Int
+        get() = prefs.getInt(WIDGET_X, -1)
+        set(value) = prefs.edit { putInt(WIDGET_X, value).apply() }
+
+    var widgetY: Int
+        get() = prefs.getInt(WIDGET_Y, -1)
+        set(value) = prefs.edit { putInt(WIDGET_Y, value).apply() }
 
     var widgetDebugLog: String
         get() = prefs.getString(WIDGET_DEBUG_LOG, "").orEmpty()

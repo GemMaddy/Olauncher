@@ -119,4 +119,6 @@ object Constants {
     const val WIDGET_MIN_HEIGHT_DP = 80
     const val WIDGET_MAX_HEIGHT_DP = 400
     const val WIDGET_HEIGHT_STEP_DP = 20
+    const val WIDGET_MIN_WIDTH_DP = 120
+    const val WIDGET_WIDTH_STEP_DP = 20
 }
