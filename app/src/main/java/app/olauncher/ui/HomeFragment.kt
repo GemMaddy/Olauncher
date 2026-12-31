@@ -1,6 +1,8 @@
 package app.olauncher.ui
 
 import android.app.admin.DevicePolicyManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -32,7 +34,11 @@ import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.FragmentHomeBinding
+import app.olauncher.helper.OlDialog
+import app.olauncher.helper.WidgetLogger
 import app.olauncher.helper.appUsagePermissionGranted
+import app.olauncher.helper.clampWidgetHeightDp
+import app.olauncher.helper.createWidgetHost
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.expandNotificationDrawer
 import app.olauncher.helper.getChangedAppTheme
@@ -43,8 +49,10 @@ import app.olauncher.helper.openAlarmApp
 import app.olauncher.helper.openCalendar
 import app.olauncher.helper.openCameraApp
 import app.olauncher.helper.openDialerApp
+import app.olauncher.helper.resolveActiveWidgetInfo
 import app.olauncher.helper.setPlainWallpaperByTheme
 import app.olauncher.helper.showToast
+import app.olauncher.helper.showWidgetOptionsDialog
 import app.olauncher.listener.OnSwipeTouchListener
 import app.olauncher.listener.ViewSwipeTouchListener
 import java.text.SimpleDateFormat
@@ -56,6 +64,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private lateinit var prefs: Prefs
     private lateinit var viewModel: MainViewModel
     private lateinit var deviceManager: DevicePolicyManager
+    private lateinit var appWidgetHost: AppWidgetHost
+    private var widgetDialog: OlDialog? = null
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
@@ -73,12 +83,23 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         } ?: throw Exception("Invalid Activity")
 
         deviceManager = context?.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        appWidgetHost = createWidgetHost(requireContext())
 
         initObservers()
         setHomeAlignment(prefs.homeAlignment)
         initSwipeTouchListener()
         initClickListeners()
         initAccessibilityActions()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+    }
+
+    override fun onStop() {
+        runCatching { appWidgetHost.stopListening() }
+        super.onStop()
     }
 
     override fun onResume() {
@@ -344,6 +365,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private fun populateHomeScreen(appCountUpdated: Boolean) {
         if (appCountUpdated) hideHomeApps()
         populateDateTime()
+        populateHomeWidget()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             populateScreenTime()
@@ -749,7 +771,73 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
     }
 
+    private fun populateHomeWidget() {
+        val container = binding.homeWidgetContainer
+        val storedId = prefs.widgetId
+        val info = resolveActiveWidgetInfo(requireContext(), prefs, appWidgetHost)
+        WidgetLogger.log(
+            prefs,
+            "Home.populateHomeWidget storedId=$storedId resolved=${info?.provider?.flattenToShortString()} afterId=${prefs.widgetId}"
+        )
+        if (info == null) {
+            container.removeAllViews()
+            container.isVisible = false
+            return
+        }
+
+        val heightDp = clampWidgetHeightDp(prefs.widgetHeightDp)
+        container.layoutParams = container.layoutParams.apply {
+            height = heightDp.dpToPx()
+        }
+        container.isVisible = true
+
+        val existing = container.getChildAt(0) as? AppWidgetHostView
+        val hostView = if (existing != null && existing.tag == prefs.widgetId) {
+            existing
+        } else {
+            appWidgetHost.createView(requireContext(), prefs.widgetId, info).apply {
+                setAppWidget(prefs.widgetId, info)
+                tag = prefs.widgetId
+                setOnLongClickListener {
+                    openWidgetOptionsDialog()
+                    true
+                }
+                container.removeAllViews()
+                container.addView(
+                    this,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
+        container.setOnLongClickListener {
+            openWidgetOptionsDialog()
+            true
+        }
+        container.post {
+            if (_binding == null || !container.isVisible) return@post
+            val widthDp = (container.width / resources.displayMetrics.density).toInt().coerceAtLeast(100)
+            hostView.updateAppWidgetSize(Bundle(), widthDp, heightDp, widthDp, heightDp)
+        }
+    }
+
+    private fun openWidgetOptionsDialog() {
+        widgetDialog?.dismiss()
+        widgetDialog = showWidgetOptionsDialog(
+            context = requireContext(),
+            layoutInflater = layoutInflater,
+            prefs = prefs,
+            appWidgetHost = appWidgetHost,
+            onHeightChanged = { populateHomeWidget() },
+            onRemoved = { populateHomeWidget() }
+        )
+    }
+
     override fun onDestroyView() {
+        widgetDialog?.dismiss()
+        widgetDialog = null
         super.onDestroyView()
         _binding = null
     }

@@ -66,6 +66,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Suppress backToHomeScreen during Private Space lock/unlock auth
     var isPrivateSpaceToggling = false
 
+    // Suppress backToHomeScreen while binding or configuring a widget
+    var isPickingWidget = false
+    var pendingWidgetId: Int = -1
+
+    val widgetUpdated = SingleLiveEvent<Unit?>()
     val showDialog = SingleLiveEvent<String>()
     val checkForMessages = SingleLiveEvent<Unit?>()
     val resetLauncherLiveData = SingleLiveEvent<Unit?>()
@@ -535,6 +540,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             isPrivateSpaceToggling = false
             e.printStackTrace()
+        }
+    }
+
+    fun commitWidget(newWidgetId: Int) {
+        val host = app.olauncher.helper.createWidgetHost(appContext)
+        val oldWidgetId = prefs.widgetId
+        app.olauncher.helper.WidgetLogger.log(
+            prefs,
+            "VM.commitWidget newId=$newWidgetId oldId=$oldWidgetId"
+        )
+        if (app.olauncher.helper.hasValidWidgetId(oldWidgetId) && oldWidgetId != newWidgetId) {
+            app.olauncher.helper.clearStoredWidget(prefs, host)
+        }
+        prefs.widgetId = newWidgetId
+        pendingWidgetId = -1
+        isPickingWidget = false
+        refreshHome(false)
+        widgetUpdated.call()
+    }
+
+    fun cancelPendingWidget() {
+        val id = pendingWidgetId
+        app.olauncher.helper.WidgetLogger.log(prefs, "VM.cancelPendingWidget pendingId=$id")
+        pendingWidgetId = -1
+        isPickingWidget = false
+        if (app.olauncher.helper.hasValidWidgetId(id)) {
+            runCatching { app.olauncher.helper.createWidgetHost(appContext).deleteAppWidgetId(id) }
         }
     }
 

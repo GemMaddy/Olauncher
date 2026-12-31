@@ -80,6 +80,8 @@ object Constants {
 
     const val REQUEST_CODE_ENABLE_ADMIN = 666
     const val REQUEST_CODE_LAUNCHER_SELECTOR = 678
+    const val REQUEST_CODE_BIND_WIDGET = 679
+    const val REQUEST_CODE_CONFIGURE_WIDGET = 680
 
     const val HINT_RATE_US = 15
 
@@ -111,4 +113,10 @@ object Constants {
     const val DIGITAL_WELLBEING_SAMSUNG_PACKAGE_NAME = "com.samsung.android.forest"
     const val DIGITAL_WELLBEING_SAMSUNG_ACTIVITY = "com.samsung.android.forest.launcher.LauncherActivity"
     const val WALLPAPER_WORKER_NAME = "WALLPAPER_WORKER_NAME"
+
+    const val WIDGET_HOST_ID = 1024
+    const val WIDGET_DEFAULT_HEIGHT_DP = 180
+    const val WIDGET_MIN_HEIGHT_DP = 80
+    const val WIDGET_MAX_HEIGHT_DP = 400
+    const val WIDGET_HEIGHT_STEP_DP = 20
 }

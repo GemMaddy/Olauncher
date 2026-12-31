@@ -43,6 +43,9 @@ class Prefs(context: Context) {
     private val SCREEN_TIME_LAST_UPDATED = "SCREEN_TIME_LAST_UPDATED"
     private val LAUNCHER_RESTART_TIMESTAMP = "LAUNCHER_RECREATE_TIMESTAMP"
     private val SHOWN_ON_DAY_OF_YEAR = "SHOWN_ON_DAY_OF_YEAR"
+    private val WIDGET_ID = "WIDGET_ID"
+    private val WIDGET_HEIGHT_DP = "WIDGET_HEIGHT_DP"
+    private val WIDGET_DEBUG_LOG = "WIDGET_DEBUG_LOG"
     // Home button for recents feature disabled
     // private val HOME_BUTTON_SHOW_RECENTS = "HOME_BUTTON_SHOW_RECENTS"
 
@@ -228,6 +231,18 @@ class Prefs(context: Context) {
     var shownOnDayOfYear: Int
         get() = prefs.getInt(SHOWN_ON_DAY_OF_YEAR, 0)
         set(value) = prefs.edit { putInt(SHOWN_ON_DAY_OF_YEAR, value).apply() }
+
+    var widgetId: Int
+        get() = prefs.getInt(WIDGET_ID, -1)
+        set(value) = prefs.edit(commit = true) { putInt(WIDGET_ID, value) }
+
+    var widgetHeightDp: Int
+        get() = prefs.getInt(WIDGET_HEIGHT_DP, Constants.WIDGET_DEFAULT_HEIGHT_DP)
+        set(value) = prefs.edit { putInt(WIDGET_HEIGHT_DP, value).apply() }
+
+    var widgetDebugLog: String
+        get() = prefs.getString(WIDGET_DEBUG_LOG, "").orEmpty()
+        set(value) = prefs.edit { putString(WIDGET_DEBUG_LOG, value).apply() }
 
     // Home button for recents feature disabled
     // var homeButtonShowRecents: Boolean

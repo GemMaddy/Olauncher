@@ -1,6 +1,8 @@
 package app.olauncher.ui
 
 import android.app.admin.DevicePolicyManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -16,6 +18,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.core.os.bundleOf
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModelProvider
@@ -27,6 +30,7 @@ import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.DialogNotWorkingBinding
 import app.olauncher.databinding.DialogTextSizeBinding
+import app.olauncher.databinding.DialogWidgetPickerBinding
 import app.olauncher.databinding.FragmentSettingsBinding
 import app.olauncher.helper.appUsagePermissionGranted
 import app.olauncher.helper.createDialog
@@ -43,9 +47,17 @@ import app.olauncher.helper.rateApp
 import app.olauncher.helper.setPlainWallpaperByTheme
 import app.olauncher.helper.shareApp
 import app.olauncher.helper.OlDialog
+import app.olauncher.helper.WidgetLogger
+import app.olauncher.helper.WidgetOption
+import app.olauncher.helper.WidgetPickerAdapter
+import app.olauncher.helper.copyToClipboard
+import app.olauncher.helper.createWidgetHost
+import app.olauncher.helper.loadInstalledWidgets
+import app.olauncher.helper.resolveActiveWidgetInfo
 import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showStatusBar
 import app.olauncher.helper.showToast
+import app.olauncher.helper.showWidgetOptionsDialog
 import app.olauncher.listener.DeviceAdmin
 
 class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListener {
@@ -54,6 +66,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     private lateinit var viewModel: MainViewModel
     private lateinit var deviceManager: DevicePolicyManager
     private lateinit var componentName: ComponentName
+    private lateinit var appWidgetHost: AppWidgetHost
 
     private var _binding: FragmentSettingsBinding? = null
     private val binding get() = _binding!!
@@ -75,12 +88,14 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
 
         deviceManager = requireContext().getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         componentName = ComponentName(requireContext(), DeviceAdmin::class.java)
+        appWidgetHost = createWidgetHost(requireContext())
         checkAdminPermission()
 
         binding.homeAppsNum.text = prefs.homeAppsNum.toString()
         populateProMessage()
         populateKeyboardText()
         populateScreenTimeOnOff()
+        populateWidgetText()
         populateLockSettings()
         // Home button for recents feature disabled
         // populateHomeButtonRecents()
@@ -106,6 +121,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.olauncherHiddenApps -> showHiddenApps()
             R.id.moreFeatures -> viewModel.showDialog.postValue(Constants.Dialog.PRO_MESSAGE)
             R.id.screenTimeOnOff -> viewModel.showDialog.postValue(Constants.Dialog.DIGITAL_WELLBEING)
+            R.id.widgetLayout, R.id.widgetValue -> launchWidgetPicker()
             R.id.appInfo -> openAppInfo(requireContext(), Process.myUserHandle(), BuildConfig.APPLICATION_ID)
             R.id.setLauncher -> viewModel.resetLauncherLiveData.call()
             R.id.toggleLock -> toggleLockMode()
@@ -159,6 +175,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.appThemeText -> showAppThemeMenu(view, showSystem = true)
             R.id.swipeLeftApp -> toggleSwipeLeft()
             R.id.swipeRightApp -> toggleSwipeRight()
+            R.id.widgetLayout, R.id.widgetValue -> showWidgetOptionsIfActive()
             R.id.toggleLock -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 // Turning the service off needs no disclosure, turning it on does
                 if (isAccessServiceEnabled(requireContext()))
@@ -177,7 +194,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         olauncherHiddenApps.contentDescription = getString(R.string.hidden_apps)
         // Each settings row has a label followed by a clickable value in both orientations.
         for (value in listOf(
-            homeAppsNum, dateTime, alignment, screenTimeOnOff, autoShowKeyboard, dailyWallpaper,
+            homeAppsNum, dateTime, alignment, screenTimeOnOff, widgetValue, autoShowKeyboard, dailyWallpaper,
             statusBar, appThemeText, boldFont, textSizeValue, swipeLeftApp, swipeRightApp, toggleLock
         )) {
             val label = (value.parent as? ViewGroup)?.getChildAt(0) as? TextView ?: continue
@@ -202,6 +219,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         // binding.homeButtonRecents.setOnClickListener(this)
         binding.homeAppsNum.setOnClickListener(this)
         binding.screenTimeOnOff.setOnClickListener(this)
+        binding.widgetLayout.setOnClickListener(this)
+        binding.widgetValue.setOnClickListener(this)
         binding.dailyWallpaperUrl.setOnClickListener(this)
         binding.dailyWallpaper.setOnClickListener(this)
         binding.alignment.setOnClickListener(this)
@@ -225,6 +244,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.appThemeText.setOnLongClickListener(this)
         binding.swipeLeftApp.setOnLongClickListener(this)
         binding.swipeRightApp.setOnLongClickListener(this)
+        binding.widgetLayout.setOnLongClickListener(this)
+        binding.widgetValue.setOnLongClickListener(this)
         binding.toggleLock.setOnLongClickListener(this)
     }
 
@@ -244,6 +265,12 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         }
         viewModel.updateSwipeApps.observe(viewLifecycleOwner) {
             populateSwipeApps()
+        }
+        viewModel.widgetUpdated.observe(viewLifecycleOwner) {
+            populateWidgetText()
+            if (findNavController().currentDestination?.id == R.id.settingsFragment) {
+                findNavController().popBackStack(R.id.mainFragment, false)
+            }
         }
     }
 
@@ -597,6 +624,112 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             if (requireContext().appUsagePermissionGranted()) binding.screenTimeOnOff.text = getString(R.string.on)
             else binding.screenTimeOnOff.text = getString(R.string.off)
         } else binding.screenTimeLayout.visibility = View.GONE
+    }
+
+    private fun populateWidgetText() {
+        val info = resolveActiveWidgetInfo(requireContext(), prefs, appWidgetHost)
+        binding.widgetValue.text = info?.loadLabel(requireContext().packageManager)
+            ?: getString(R.string.none)
+    }
+
+    private fun launchWidgetPicker() {
+        val options = loadInstalledWidgets(requireContext())
+        WidgetLogger.log(prefs, "Settings.launchWidgetPicker count=${options.size}")
+        if (options.isEmpty()) {
+            requireContext().showToast(R.string.unable_to_add_widget)
+            return
+        }
+        var pickerBinding: DialogWidgetPickerBinding? = null
+        val pickerDialog = requireContext().createDialog(R.string.widgets, android.R.string.cancel) { container ->
+            DialogWidgetPickerBinding.inflate(layoutInflater, container, false)
+                .also { pickerBinding = it }.root
+        }
+        pickerBinding?.widgetPickerList?.apply {
+            layoutManager = LinearLayoutManager(requireContext())
+            adapter = WidgetPickerAdapter(options) { selected ->
+                pickerDialog.dismiss()
+                selectWidgetOption(selected)
+            }
+        }
+        showDialog(pickerDialog)
+    }
+
+    private fun selectWidgetOption(option: WidgetOption) {
+        val newId = appWidgetHost.allocateAppWidgetId()
+        val manager = AppWidgetManager.getInstance(requireContext())
+        val bound = runCatching {
+            manager.bindAppWidgetIdIfAllowed(
+                newId,
+                option.providerInfo.profile,
+                option.providerInfo.provider,
+                null
+            )
+        }.getOrDefault(false)
+        WidgetLogger.log(
+            prefs,
+            "Settings.selectWidgetOption newId=$newId provider=${option.providerInfo.provider.flattenToShortString()} bound=$bound configure=${option.providerInfo.configure}"
+        )
+
+        if (!bound) {
+            viewModel.isPickingWidget = true
+            viewModel.pendingWidgetId = newId
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, option.providerInfo.provider)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, option.providerInfo.profile)
+            }
+            try {
+                WidgetLogger.log(prefs, "Settings.startActivityForResult ACTION_APPWIDGET_BIND")
+                @Suppress("DEPRECATION")
+                requireActivity().startActivityForResult(bindIntent, Constants.REQUEST_CODE_BIND_WIDGET)
+            } catch (e: Exception) {
+                WidgetLogger.log(prefs, "Settings.startActivityForResult BIND failed: ${e.javaClass.simpleName}: ${e.message}")
+                viewModel.cancelPendingWidget()
+                requireContext().showToast(R.string.unable_to_add_widget)
+            }
+            return
+        }
+
+        if (option.providerInfo.configure != null) {
+            viewModel.isPickingWidget = true
+            viewModel.pendingWidgetId = newId
+            try {
+                WidgetLogger.log(prefs, "Settings.startAppWidgetConfigureActivityForResult")
+                appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    requireActivity(),
+                    newId,
+                    0,
+                    Constants.REQUEST_CODE_CONFIGURE_WIDGET,
+                    null
+                )
+            } catch (e: Exception) {
+                WidgetLogger.log(prefs, "Settings.configure failed: ${e.javaClass.simpleName}: ${e.message}")
+                viewModel.cancelPendingWidget()
+                requireContext().showToast(R.string.unable_to_add_widget)
+            }
+        } else {
+            viewModel.commitWidget(newId)
+        }
+    }
+
+    private fun showWidgetOptionsIfActive() {
+        if (resolveActiveWidgetInfo(requireContext(), prefs, appWidgetHost) == null) {
+            requireContext().copyToClipboard(prefs.widgetDebugLog.ifBlank { "No widget logs yet" })
+            requireContext().showToast("Widget log copied")
+            return
+        }
+        dialog?.dismiss()
+        dialog = showWidgetOptionsDialog(
+            context = requireContext(),
+            layoutInflater = layoutInflater,
+            prefs = prefs,
+            appWidgetHost = appWidgetHost,
+            onHeightChanged = { viewModel.refreshHome(false) },
+            onRemoved = {
+                populateWidgetText()
+                viewModel.refreshHome(false)
+            }
+        )
     }
 
     private fun populateKeyboardText() {

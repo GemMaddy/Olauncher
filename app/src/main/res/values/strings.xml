@@ -188,4 +188,10 @@
     <string name="invalid_shortcut">Invalid shortcut</string>
     <string name="shortcut_not_found">Shortcut not found</string>
     <string name="unable_to_open_shortcut">Unable to open shortcut</string>
+    <string name="widgets">Widgets</string>
+    <string name="none">None</string>
+    <string name="widget_options">Widget options</string>
+    <string name="widget_height_dp">%1$d dp</string>
+    <string name="remove_widget">Remove</string>
+    <string name="unable_to_add_widget">Unable to add widget</string>
 </resources>

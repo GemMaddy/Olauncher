@@ -3,6 +3,7 @@ package app.olauncher
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -30,12 +31,15 @@ import androidx.navigation.findNavController
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.ActivityMainBinding
+import app.olauncher.helper.createWidgetHost
 import app.olauncher.helper.hasBeenDays
 import app.olauncher.helper.hasBeenHours
 import app.olauncher.helper.hasBeenMinutes
+import app.olauncher.helper.hasValidWidgetId
 import app.olauncher.helper.isDaySince
 import app.olauncher.helper.isDefaultLauncher
 import app.olauncher.helper.OlDialog
+import app.olauncher.helper.WidgetLogger
 import app.olauncher.helper.isEinkDisplay
 import app.olauncher.helper.isOlauncherDefault
 import app.olauncher.helper.isSystemAnimationsDisabled
@@ -209,17 +213,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        if (viewModel.isPickingWidget) {
+            WidgetLogger.log(prefs, "MainActivity.onStop isPickingWidget=true")
+        }
         backToHomeScreen()
         super.onStop()
     }
 
     override fun onUserLeaveHint() {
+        if (viewModel.isPickingWidget) {
+            WidgetLogger.log(prefs, "MainActivity.onUserLeaveHint isPickingWidget=true")
+        }
         backToHomeScreen()
         super.onUserLeaveHint()
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (viewModel.isPickingWidget) {
+            WidgetLogger.log(prefs, "MainActivity.onNewIntent action=${intent?.action} isPickingWidget=true")
+        }
         openDrawerOnResume = intent?.action == openDrawerAction && !viewModel.isPrivateSpaceToggling
         if (!openDrawerOnResume) backToHomeScreen()
     }
@@ -413,7 +426,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun backToHomeScreen() {
-        if (viewModel.isPrivateSpaceToggling) return
+        if (viewModel.isPrivateSpaceToggling || viewModel.isPickingWidget) {
+            if (viewModel.isPickingWidget) {
+                WidgetLogger.log(prefs, "MainActivity.backToHomeScreen suppressed")
+            }
+            return
+        }
         messageDialog?.dismiss()
         if (navController.currentDestination?.id != R.id.mainFragment)
             navController.popBackStack(R.id.mainFragment, false)
@@ -454,6 +472,54 @@ class MainActivity : AppCompatActivity() {
             Constants.REQUEST_CODE_LAUNCHER_SELECTOR -> {
                 if (resultCode == Activity.RESULT_OK)
                     resetLauncherViaFakeActivity()
+            }
+
+            Constants.REQUEST_CODE_BIND_WIDGET -> {
+                val widgetId = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, viewModel.pendingWidgetId)
+                    ?: viewModel.pendingWidgetId
+                WidgetLogger.log(
+                    prefs,
+                    "onActivityResult BIND resultCode=$resultCode widgetId=$widgetId pending=${viewModel.pendingWidgetId}"
+                )
+                if (resultCode == Activity.RESULT_OK && hasValidWidgetId(widgetId)) {
+                    val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
+                    WidgetLogger.log(prefs, "BIND ok info=${info?.provider} configure=${info?.configure}")
+                    if (info?.configure != null) {
+                        viewModel.isPickingWidget = true
+                        viewModel.pendingWidgetId = widgetId
+                        try {
+                            createWidgetHost(this).startAppWidgetConfigureActivityForResult(
+                                this,
+                                widgetId,
+                                0,
+                                Constants.REQUEST_CODE_CONFIGURE_WIDGET,
+                                null
+                            )
+                        } catch (e: Exception) {
+                            WidgetLogger.log(prefs, "BIND configure launch failed: ${e.javaClass.simpleName}: ${e.message}")
+                            viewModel.cancelPendingWidget()
+                            showToast(R.string.unable_to_add_widget)
+                        }
+                    } else {
+                        viewModel.commitWidget(widgetId)
+                    }
+                } else {
+                    viewModel.cancelPendingWidget()
+                }
+            }
+
+            Constants.REQUEST_CODE_CONFIGURE_WIDGET -> {
+                val widgetId = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, viewModel.pendingWidgetId)
+                    ?: viewModel.pendingWidgetId
+                WidgetLogger.log(
+                    prefs,
+                    "onActivityResult CONFIGURE resultCode=$resultCode widgetId=$widgetId pending=${viewModel.pendingWidgetId}"
+                )
+                if (resultCode == Activity.RESULT_OK && hasValidWidgetId(widgetId)) {
+                    viewModel.commitWidget(widgetId)
+                } else {
+                    viewModel.cancelPendingWidget()
+                }
             }
         }
     }
